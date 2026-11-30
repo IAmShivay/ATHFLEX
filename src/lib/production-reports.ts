@@ -57,7 +57,7 @@ type ItemStatRow = {
   jobber: string;
   techpack_id: number;
   code: string;
-  color_family: string;
+  color_family: string | null;
   description: string | null;
   product_name: string;
   size: string;

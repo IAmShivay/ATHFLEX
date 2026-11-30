@@ -314,7 +314,7 @@ export async function createPurchaseOrder(_previous: ProductionState, form: Form
         id: number;
         name: string;
         code: string;
-        color_family: string;
+        color_family: string | null;
         description: string | null;
         pp_status: PpStatus;
       }>("SELECT id,name,code,color_family,description,pp_status FROM techpacks WHERE id = ANY($1::int[]) FOR SHARE", [ids]);
@@ -504,7 +504,7 @@ type ScanPieceRow = {
   po_number: string;
   po_status: string;
   code: string;
-  color_family: string;
+  color_family: string | null;
   description: string | null;
   product_name: string;
 };

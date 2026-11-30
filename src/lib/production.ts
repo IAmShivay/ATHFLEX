@@ -32,7 +32,7 @@ export type TechpackJobberable = {
   id: number;
   name: string;
   code: string;
-  color_family: string;
+  color_family: string | null;
   description: string | null;
   pp_status: PpStatus;
   sku_label: string;
@@ -60,7 +60,7 @@ export type PurchaseOrderItem = {
   id: number;
   techpack_id: number;
   code: string;
-  color_family: string;
+  color_family: string | null;
   description: string | null;
   product_name: string;
   pp_status: PpStatus;
@@ -155,11 +155,11 @@ function slugPart(value: string): string {
 
 export function styleSkuLabel(pack: {
   code: string;
-  color_family: string;
+  color_family?: string | null;
   description?: string | null;
   name?: string;
 }): string {
-  return [pack.code, pack.color_family, pack.description || pack.name || "Style"].map(slugPart).filter(Boolean).join("-");
+  return [pack.code, pack.color_family || null, pack.description || pack.name || "Style"].map((part) => slugPart(part ?? "")).filter(Boolean).join("-");
 }
 
 export function poNumberForSequence(value: number): string {
@@ -215,7 +215,7 @@ export async function getTechpackJobberable(techpackId: number): Promise<Techpac
     id: number;
     name: string;
     code: string;
-    color_family: string;
+    color_family: string | null;
     description: string | null;
     pp_status: PpStatus;
   }>("SELECT id, name, code, color_family, description, pp_status FROM techpacks WHERE id = $1", [techpackId]);
@@ -242,7 +242,7 @@ export async function getPpApprovedTechpacksForOrders(): Promise<TechpackJobbera
     id: number;
     name: string;
     code: string;
-    color_family: string;
+    color_family: string | null;
     description: string | null;
     pp_status: PpStatus;
   }>("SELECT id, name, code, color_family, description, pp_status FROM techpacks WHERE pp_status = 'approved' ORDER BY code, id");
@@ -361,7 +361,7 @@ export async function getManualEntryOptions(): Promise<ManualEntryPo[]> {
     status: PoStatus;
     item_id: number;
     code: string;
-    color_family: string;
+    color_family: string | null;
     description: string | null;
     product_name: string;
     size: string;
@@ -399,7 +399,7 @@ export async function getRecentScans(limit = 12): Promise<ScanLogRow[]> {
     po_number: string;
     po_id: number;
     code: string;
-    color_family: string;
+    color_family: string | null;
     description: string | null;
     product_name: string;
     size: string;
