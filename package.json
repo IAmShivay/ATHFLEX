@@ -14,8 +14,9 @@
     "migrate:materials": "node scripts/migrate-materials.mjs",
     "migrate:production": "node scripts/migrate-production.mjs",
     "migrate:architecture": "node scripts/migrate-architecture.mjs",
+    "migrate:style-details": "node scripts/migrate-style-details.mjs",
     "test:storage": "node --test scripts/tests/file-storage.test.mjs",
-    "test": "node --test scripts/tests/file-storage.test.mjs scripts/tests/core.test.mjs scripts/tests/variant-lookups.test.mjs"
+    "test": "node --test scripts/tests/file-storage.test.mjs scripts/tests/core.test.mjs scripts/tests/variant-lookups.test.mjs scripts/tests/techpacks.test.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1161.0",

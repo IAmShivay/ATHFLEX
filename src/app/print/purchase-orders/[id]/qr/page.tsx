@@ -14,7 +14,7 @@ type PieceRow = {
   item_id: number;
   quantity: number;
   techpack_code: string;
-  color_family: string;
+  color_family: string | null;
   description: string | null;
   product_name: string;
 };

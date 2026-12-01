@@ -27,6 +27,7 @@ npm run migrate:techpacks          # add tech pack, SKU, and attachment tables
 npm run migrate:materials          # add reusable materials and storage metadata
 npm run migrate:production         # add PP approval, jobbers, FOB POs, QR pieces, and inward scans
 npm run migrate:architecture       # add PP rework rounds and the PO source (manual or forecast)
+npm run migrate:style-details      # update Style details fields and 100 MB tech pack upload limits
 npm run dev
 ```
 
@@ -66,7 +67,7 @@ New and reset passwords must have 12–256 characters. Share initial passwords s
 
 Run `npm run migrate:techpacks` after `npm run migrate:access` before using the tech pack section. The migration is transactional and can be rerun. Grant staff **Tech packs — view** or **Tech packs — manage** in Users & access. Manage access includes viewing, creating, editing, uploading files and mapping Shopify variants.
 
-Each tech pack stores its own style details and generates a separate ERP SKU for every color and size, in `BASE-COLOR-SIZE` format. The base is the brand SKU if supplied, otherwise the tech pack code. Codes and base SKUs are fixed after creation; more combinations can be added later. Shopify mappings store the store, product and variant IDs along with name and SKU snapshots. They do not create or change Shopify products. Attachments are downloaded only by authorized tech pack users and limited to PDF, JPG, PNG, WebP or XLSX, up to 5 MB per file and 15 MB per submission. Product photos have previews before saving and in the tech pack gallery.
+Each tech pack stores its own style details and generates a separate ERP SKU for every color and size, in `STYLE-COLOR-SIZE` format. Style numbers are auto-generated from the style name (and remain editable until saved). Shopify mappings store the store, product and variant IDs along with name and SKU snapshots. They do not create or change Shopify products. Attachments are downloaded only by authorized tech pack users and limited to PDF, JPG, PNG, WebP or XLSX, up to 100 MB per file and 250 MB per submission. Product photos have previews before saving and in the tech pack gallery.
 
 After creating a tech pack, use **Fabric & trims** to create reusable tags and assign them to one SKU, all sizes of a color, or the whole tech pack. Names are unique within fabric or trim, ignoring case and repeated whitespace. Applying tags adds to existing assignments; removing an assignment keeps the tag available for reuse. View-only users can read assignments, while managing them requires Tech packs — manage.
 

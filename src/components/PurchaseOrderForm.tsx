@@ -84,7 +84,7 @@ export function PurchaseOrderForm({
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="font-semibold">{pack.name}</h2>
-                <p className="mt-1 text-xs text-neutral-500">{pack.sku_label} · {pack.code} · {pack.color_family}</p>
+                <p className="mt-1 text-xs text-neutral-500">{pack.sku_label} · {pack.code}</p>
                 {rate && <p className="mt-1 text-xs text-neutral-500">Rate {Number(rate.rate).toFixed(2)} · {rate.operation_type}</p>}
               </div>
               <label className="text-sm font-medium">
