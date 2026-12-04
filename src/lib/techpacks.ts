@@ -1,4 +1,5 @@
 import { query } from "./db";
+import type { TechpackStatus } from "./techpack-status";
 
 export type PersonOption = { id: number; name: string; email: string; is_active: boolean };
 export type StyleOption = { id: number; name: string; code: string };
@@ -56,6 +57,7 @@ export type Techpack = {
   pp_decided_at: string | null;
   pp_decided_by: number | null;
   pp_rework_count: number;
+  status: TechpackStatus;
 };
 
 export type ErpSku = {

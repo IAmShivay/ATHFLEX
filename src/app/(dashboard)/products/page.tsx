@@ -10,10 +10,17 @@ import type { PpStatus } from "@/lib/production";
 import FilterTabs from "@/components/FilterTabs";
 import SearchInput from "@/components/SearchInput";
 import Pagination from "@/components/Pagination";
+import TechpackStatusTabs from "@/components/TechpackStatusTabs";
+import { TechpackStatusBadge } from "@/components/TechpackStatusBadge";
+import {
+  emptyStatusCounts,
+  techpackStatusFilter,
+  type TechpackStatus,
+} from "@/lib/techpack-status";
 
 type SkuMasterRow = {
   id: number; sku: string; product_name: string; color: string; size: string; shopify_sku: string | null;
-  techpack_id: number; code: string; pp_status: PpStatus; fabric: string | null; trims: string | null;
+  techpack_id: number; code: string; pp_status: PpStatus; status: TechpackStatus; fabric: string | null; trims: string | null;
 };
 
 export default async function ProductsPage({
@@ -22,19 +29,31 @@ export default async function ProductsPage({
   const user = await requirePermission("products");
   const sp = await searchParams;
   const status = typeof sp.status === "string" ? sp.status : "all";
+  const tpStatus = techpackStatusFilter(sp.tp_status);
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
 
-  const [{ products: all, error: shopifyError }, erp] = await Promise.all([
+  const [{ products: all, error: shopifyError }, erp, grouped] = await Promise.all([
     fetchShopifyProducts(),
     query<SkuMasterRow>(`
-      SELECT k.id, k.sku, k.product_name, k.color, k.size, k.shopify_sku, t.id AS techpack_id, t.code, t.pp_status,
+      SELECT k.id, k.sku, k.product_name, k.color, k.size, k.shopify_sku, t.id AS techpack_id, t.code, t.pp_status, t.status,
              (SELECT string_agg(m.name, ', ' ORDER BY lower(m.name)) FROM sku_material_tags s JOIN material_tags m ON m.id = s.tag_id WHERE s.sku_id = k.id AND m.kind = 'fabric') AS fabric,
              (SELECT string_agg(m.name, ', ' ORDER BY lower(m.name)) FROM sku_material_tags s JOIN material_tags m ON m.id = s.tag_id WHERE s.sku_id = k.id AND m.kind = 'trim') AS trims
       FROM erp_skus k JOIN techpacks t ON t.id = k.techpack_id
       WHERE ($1 = '' OR k.sku ILIKE '%' || $1 || '%' OR k.product_name ILIKE '%' || $1 || '%' OR k.color ILIKE '%' || $1 || '%' OR t.code ILIKE '%' || $1 || '%')
-      ORDER BY k.product_name, k.sku`, [q]),
+        AND ($2 = 'all' OR t.status = $2)
+      ORDER BY k.product_name, k.sku`, [q, tpStatus]),
+    query<{ status: TechpackStatus; count: number }>(
+      `SELECT t.status, count(k.id)::int AS count
+       FROM erp_skus k JOIN techpacks t ON t.id = k.techpack_id
+       WHERE ($1 = '' OR k.sku ILIKE '%' || $1 || '%' OR k.product_name ILIKE '%' || $1 || '%' OR k.color ILIKE '%' || $1 || '%' OR t.code ILIKE '%' || $1 || '%')
+       GROUP BY t.status`, [q]
+    ),
   ]);
   const connected = !shopifyError;
+
+  const statusCounts = emptyStatusCounts();
+  for (const row of grouped.rows) statusCounts[row.status] = row.count;
+  const skuTotal = Object.values(statusCounts).reduce((sum, count) => sum + count, 0);
 
   const stats = {
     total: all.length,
@@ -67,7 +86,20 @@ export default async function ProductsPage({
         </p>
       </div>
 
-      <div className="overflow-hidden rounded-none border border-[#d4d4d4] bg-white shadow-none"><div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"><div><h2 className="text-sm font-semibold">ERP SKUs</h2><p className="mt-0.5 text-xs text-[#737373]">Generated from tech packs · {erp.rows.length} {q ? "matching" : "total"}</p></div><div className="flex flex-wrap items-center gap-3"><SearchInput placeholder="Search SKUs, styles, Shopify products" />{hasPermission(user, "techpacks") && <Link href="/techpacks" className="text-xs font-medium text-neutral-700 hover:underline">Tech packs →</Link>}</div></div><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-y border-[#eee] bg-[#fafafa] text-xs uppercase tracking-wide text-[#737373]"><tr><th className="px-4 py-2.5">ERP SKU</th><th className="px-4 py-2.5">Style</th><th className="px-4 py-2.5">Color / size</th><th className="px-4 py-2.5">PP</th><th className="px-4 py-2.5">Fabric</th><th className="px-4 py-2.5">Trims</th><th className="px-4 py-2.5">Shopify SKU</th></tr></thead><tbody className="divide-y divide-[#eee]">{erp.rows.map((sku) => <tr key={sku.id}><td className="px-4 py-3 font-medium">{sku.sku}</td><td className="px-4 py-3">{hasPermission(user, "techpacks") ? <Link href={`/techpacks/${sku.techpack_id}`} className="hover:underline">{sku.product_name}</Link> : sku.product_name}<span className="block text-xs text-[#737373]">{sku.code}</span></td><td className="px-4 py-3">{sku.color} · {sku.size}</td><td className="px-4 py-3"><PpBadge status={sku.pp_status} /></td><td className="px-4 py-3 text-[#616161]">{sku.fabric || "—"}</td><td className="px-4 py-3 text-[#616161]">{sku.trims || "—"}</td><td className="px-4 py-3 text-[#737373]">{sku.shopify_sku || "—"}</td></tr>)}</tbody></table>{!erp.rows.length && <p className="px-4 py-8 text-center text-sm text-[#737373]">{q ? `No SKUs match “${q}”.` : "No ERP SKUs yet. Create a tech pack to get started."}</p>}</div></div>
+      <div>
+        <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-neutral-700">Tech pack status</p>
+        <TechpackStatusTabs
+          counts={statusCounts}
+          total={skuTotal}
+          active={tpStatus}
+          basePath="/products"
+          param="tp_status"
+          subject="SKUs"
+          extraParams={{ status: status !== "all" ? status : undefined, q }}
+        />
+      </div>
+
+      <div className="overflow-hidden rounded-none border border-[#d4d4d4] bg-white shadow-none"><div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"><div><h2 className="text-sm font-semibold">ERP SKUs</h2><p className="mt-0.5 text-xs text-[#737373]">Generated from tech packs · {erp.rows.length} {q || tpStatus !== "all" ? "matching" : "total"}</p></div><div className="flex flex-wrap items-center gap-3"><SearchInput placeholder="Search SKUs, styles, Shopify products" />{hasPermission(user, "techpacks") && <Link href="/techpacks" className="text-xs font-medium text-neutral-700 hover:underline">Tech packs →</Link>}</div></div><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-y border-[#eee] bg-[#fafafa] text-xs uppercase tracking-wide text-[#737373]"><tr><th className="px-4 py-2.5">ERP SKU</th><th className="px-4 py-2.5">Style</th><th className="px-4 py-2.5">Color / size</th><th className="px-4 py-2.5">Style status</th><th className="px-4 py-2.5">PP</th><th className="px-4 py-2.5">Fabric</th><th className="px-4 py-2.5">Trims</th><th className="px-4 py-2.5">Shopify SKU</th></tr></thead><tbody className="divide-y divide-[#eee]">{erp.rows.map((sku) => <tr key={sku.id}><td className="px-4 py-3 font-medium">{sku.sku}</td><td className="px-4 py-3">{hasPermission(user, "techpacks") ? <Link href={`/techpacks/${sku.techpack_id}`} className="hover:underline">{sku.product_name}</Link> : sku.product_name}<span className="block text-xs text-[#737373]">{sku.code}</span></td><td className="px-4 py-3">{sku.color} · {sku.size}</td><td className="px-4 py-3"><TechpackStatusBadge status={sku.status} /></td><td className="px-4 py-3"><PpBadge status={sku.pp_status} /></td><td className="px-4 py-3 text-[#616161]">{sku.fabric || "—"}</td><td className="px-4 py-3 text-[#616161]">{sku.trims || "—"}</td><td className="px-4 py-3 text-[#737373]">{sku.shopify_sku || "—"}</td></tr>)}</tbody></table>{!erp.rows.length && <p className="px-4 py-8 text-center text-sm text-[#737373]">{q ? `No SKUs match “${q}”.` : tpStatus !== "all" ? `No SKUs in ${tpStatus}.` : "No ERP SKUs yet. Create a tech pack to get started."}</p>}</div></div>
 
       {connected && (
         <div className="grid gap-4 sm:grid-cols-3">
@@ -99,7 +131,7 @@ export default async function ProductsPage({
           ]}
           active={status}
           basePath="/products"
-          extraParams={{ q }}
+          extraParams={{ q, tp_status: tpStatus !== "all" ? tpStatus : undefined }}
         />
       </div>
 
@@ -175,7 +207,7 @@ export default async function ProductsPage({
             </tbody>
           </table>
         </div>
-        <Pagination page={page} totalPages={totalPages} makeHref={(next) => `/products?${new URLSearchParams({ status, q, page: String(next) })}`} />
+        <Pagination page={page} totalPages={totalPages} makeHref={(next) => `/products?${new URLSearchParams({ status, q, ...(tpStatus !== "all" ? { tp_status: tpStatus } : {}), page: String(next) })}`} />
       </div>
     </div>
   );

@@ -146,3 +146,65 @@ test("migration 006 drops legacy NOT NULL constraints, lifts 5 MB limit, and add
     assert.ok(sql.includes(needle), `Missing migration clause: ${needle}`);
   }
 });
+
+const statuses = loadTs("src/lib/techpack-status.ts");
+
+test("tech pack lifecycle exposes the ten client statuses grouped from planning to closed", () => {
+  assert.deepEqual(Array.from(statuses.TECHPACK_STATUSES), [
+    "On Hold",
+    "Monthly Plan",
+    "Future Planning",
+    "In Sampling",
+    "Sample On Hold",
+    "Sample Approved",
+    "Ready for Production",
+    "PO on Hold",
+    "In Production",
+    "Completed / Closed",
+  ]);
+  assert.deepEqual(
+    Array.from(statuses.TECHPACK_STATUS_GROUPS, (group) => [group.label, Array.from(group.statuses)]),
+    [
+      ["Planning", ["On Hold", "Monthly Plan", "Future Planning"]],
+      ["Sampling", ["In Sampling", "Sample On Hold", "Sample Approved"]],
+      ["Production", ["Ready for Production", "PO on Hold", "In Production"]],
+      ["Closed", ["Completed / Closed"]],
+    ]
+  );
+  assert.equal(statuses.isTechpackStatus("Sample Approved"), true);
+  assert.equal(statuses.isTechpackStatus("sample approved"), false);
+  assert.equal(statuses.isTechpackStatus("Archived"), false);
+  assert.equal(statuses.techpackStatusFilter("In Production"), "In Production");
+  assert.equal(statuses.techpackStatusFilter("Bogus"), "all");
+  assert.equal(statuses.techpackStatusFilter(undefined), "all");
+});
+
+test("status counts are zero-filled and count rows by lifecycle status", () => {
+  const empty = statuses.emptyStatusCounts();
+  assert.equal(Object.keys(empty).length, 10);
+  assert.ok(Object.values(empty).every((count) => count === 0));
+  const counts = statuses.countStatuses([
+    { status: "In Sampling" },
+    { status: "In Sampling" },
+    { status: "Completed / Closed" },
+  ]);
+  assert.equal(counts["In Sampling"], 2);
+  assert.equal(counts["Completed / Closed"], 1);
+  assert.equal(counts["Monthly Plan"], 0);
+});
+
+test("migration 007 adds a validated, backfilled lifecycle status with an index", () => {
+  const sql = fs.readFileSync("scripts/migrations/007_techpack_status.sql", "utf8");
+  for (const status of statuses.TECHPACK_STATUSES) {
+    assert.ok(sql.includes(`'${status}'`), `Missing status in migration: ${status}`);
+  }
+  for (const needle of [
+    "ADD COLUMN status text NOT NULL DEFAULT 'Monthly Plan'",
+    "techpacks_status_check",
+    "CREATE INDEX IF NOT EXISTS techpacks_status_idx",
+    "WHEN pp_status = 'approved' THEN 'Sample Approved'",
+    "WHEN pp_status = 'rejected' THEN 'Sample On Hold'",
+  ]) {
+    assert.ok(sql.includes(needle), `Missing migration clause: ${needle}`);
+  }
+});
