@@ -1,3 +1,6 @@
+/** Sentinel used by dropdowns that allow a custom "Other" value. */
+export const CUSTOM_OPTION_VALUE = "__custom__";
+
 export const GENDER_OPTIONS = ["Men", "Women", "Unisex", "Boys", "Girls"] as const;
 
 export const CATEGORY_OPTIONS = [

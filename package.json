@@ -15,6 +15,7 @@
     "migrate:production": "node scripts/migrate-production.mjs",
     "migrate:architecture": "node scripts/migrate-architecture.mjs",
     "migrate:style-details": "node scripts/migrate-style-details.mjs",
+    "migrate:techpack-status": "node scripts/migrate-techpack-status.mjs",
     "test:storage": "node --test scripts/tests/file-storage.test.mjs",
     "test": "node --test scripts/tests/file-storage.test.mjs scripts/tests/core.test.mjs scripts/tests/variant-lookups.test.mjs scripts/tests/techpacks.test.mjs"
   },

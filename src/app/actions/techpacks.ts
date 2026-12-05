@@ -13,6 +13,7 @@ import {
   CATEGORY_OPTIONS,
   CHANNEL_OPTIONS,
   COLLECTION_DROP_OPTIONS,
+  CUSTOM_OPTION_VALUE,
   FIT_OPTIONS,
   GENDER_OPTIONS,
   MAX_TECHPACK_FILE_BYTES,
@@ -26,6 +27,7 @@ import {
   generateStyleNumber,
 } from "@/lib/techpack-constants";
 import { detectUploadMime, sanitizeUploadFilename } from "@/lib/techpack-file-validation";
+import { isTechpackStatus, type TechpackStatus } from "@/lib/techpack-status";
 
 export type TechpackState = FormErrorState & { success?: string };
 type DirectUpload = { category: string; name: string; mime: string; data: Buffer };
@@ -180,6 +182,38 @@ function parseDetails(form: FormData, existing?: ExistingSnapshot | null, curren
     return value;
   };
 
+  const customChoice = (
+    key: string,
+    title: string,
+    options: readonly string[],
+    legacyValue: string | null | undefined,
+    required: boolean
+  ): string => {
+    const value = field(form, key);
+    if (!value) {
+      if (required) errors[key] = `Select ${title}.`;
+      return "";
+    }
+    if (value === CUSTOM_OPTION_VALUE) {
+      const label = title.replace(/^(a|an)\s+/i, "");
+      const rawCustom = form.get(`${key}_custom`);
+      const custom = typeof rawCustom === "string" ? rawCustom.trim().replace(/\s+/g, " ") : "";
+      if (!custom) {
+        errors[key] = `Enter a custom ${label}.`;
+        return "";
+      }
+      if (custom.length > 80) {
+        errors[key] = `Custom ${label} must be 80 characters or fewer.`;
+        return "";
+      }
+      return custom;
+    }
+    if (!options.includes(value) && value !== legacyValue) {
+      errors[key] = `Choose a valid ${title}.`;
+    }
+    return value;
+  };
+
   const name = field(form, "name");
   if (!name) errors.name = "Style name is required.";
 
@@ -190,14 +224,14 @@ function parseDetails(form: FormData, existing?: ExistingSnapshot | null, curren
     errors.code = "Style number must use letters, numbers, hyphens or underscores.";
   }
 
-  const gender = choice("gender", "a gender", GENDER_OPTIONS, existing?.gender, true);
-  const category = choice("category", "a category", CATEGORY_OPTIONS, existing?.category, true);
-  const collection = choice("collection_type", "a collection / drop", COLLECTION_DROP_OPTIONS, existing?.collection_type, true);
-  const season = choice("season", "a season", SEASON_OPTIONS, existing?.season, true);
-  const fit = choice("fit", "a fit", FIT_OPTIONS, existing?.fit, true);
-  const sleeve = choice("sleeve", "a sleeve type", SLEEVE_OPTIONS, existing?.sleeve, true);
-  const neck = choice("neck_type", "a neck type", NECK_TYPE_OPTIONS, existing?.neck_type, false);
-  const orderType = choice("order_type", "an order type", ORDER_TYPE_OPTIONS, existing?.order_type, true);
+  const gender = choice("gender", "a gender", GENDER_OPTIONS, existing?.gender, !existing);
+  const category = customChoice("category", "a category", CATEGORY_OPTIONS, existing?.category, true);
+  const collection = customChoice("collection_type", "a collection / drop", COLLECTION_DROP_OPTIONS, existing?.collection_type, true);
+  const season = customChoice("season", "a season", SEASON_OPTIONS, existing?.season, true);
+  const fit = customChoice("fit", "a fit", FIT_OPTIONS, existing?.fit, true);
+  const sleeve = customChoice("sleeve", "a sleeve type", SLEEVE_OPTIONS, existing?.sleeve, true);
+  const neck = customChoice("neck_type", "a neck type", NECK_TYPE_OPTIONS, existing?.neck_type, false);
+  const orderType = customChoice("order_type", "an order type", ORDER_TYPE_OPTIONS, existing?.order_type, true);
 
   const rawReferenceId = field(form, "reference_techpack_id", 20);
   let referenceId: number | null = null;
@@ -237,7 +271,7 @@ function parseDetails(form: FormData, existing?: ExistingSnapshot | null, curren
   return {
     name,
     code,
-    gender,
+    gender: gender || existing?.gender || null,
     category,
     collection,
     season,
@@ -408,20 +442,25 @@ export async function saveTechpack(_prev: TechpackState, form: FormData): Promis
       ];
 
       if (id) {
-        if (existing?.rows[0].code !== data.code) {
-          throw fieldError("code", "The style number cannot be changed after SKUs are created.");
+        if (field(form, "files_only") !== "1") {
+          if (existing?.rows[0].code !== data.code) {
+            throw fieldError("code", "The style number cannot be changed after SKUs are created.");
+          }
+          if (existing?.rows[0].gender !== data.gender) {
+            throw fieldError("gender", "Gender cannot be changed after the tech pack is created.");
+          }
+          await client.query(
+            `UPDATE techpacks
+             SET name=$1, code=$2, gender=$3, category=$4, collection_type=$5, season=$6,
+                 fit=$7, sleeve=$8, neck_type=$9, order_type=$10, reference_techpack_id=$11,
+                 target_launch_date=$12, designer_id=$13, merchandiser_id=$14, director_id=$15,
+                 feature_tags=$16, channels=$17, description=$18, selling_points=$19, remarks=$20,
+                 updated_at=now()
+             WHERE id=$21`,
+            [...values, id]
+          );
+          await client.query("UPDATE erp_skus SET product_name=$1, updated_at=now() WHERE techpack_id=$2", [data.name, id]);
         }
-        await client.query(
-          `UPDATE techpacks
-           SET name=$1, code=$2, gender=$3, category=$4, collection_type=$5, season=$6,
-               fit=$7, sleeve=$8, neck_type=$9, order_type=$10, reference_techpack_id=$11,
-               target_launch_date=$12, designer_id=$13, merchandiser_id=$14, director_id=$15,
-               feature_tags=$16, channels=$17, description=$18, selling_points=$19, remarks=$20,
-               updated_at=now()
-           WHERE id=$21`,
-          [...values, id]
-        );
-        await client.query("UPDATE erp_skus SET product_name=$1, updated_at=now() WHERE techpack_id=$2", [data.name, id]);
       } else {
         const result = await client.query<{ id: number }>(
           `INSERT INTO techpacks (
@@ -518,6 +557,29 @@ export async function saveTechpack(_prev: TechpackState, form: FormData): Promis
   revalidatePath("/products");
   revalidatePath(`/techpacks/${id}`);
   redirect(`/techpacks/${id}`);
+}
+
+export async function updateTechpackStatus(_prev: TechpackState, form: FormData): Promise<TechpackState> {
+  await requirePermission("techpacks_manage");
+  let id: number;
+  let status: TechpackStatus;
+  try {
+    id = positiveId(field(form, "id"));
+    const value = field(form, "status");
+    if (!isTechpackStatus(value)) throw fieldError("status", "Choose a valid style status.");
+    status = value;
+    const result = await pool.query(
+      "UPDATE techpacks SET status=$1, updated_at=now() WHERE id=$2",
+      [status, id]
+    );
+    if (!result.rowCount) throw new Error("This tech pack no longer exists.");
+  } catch (error) {
+    return failure(error);
+  }
+  revalidatePath("/techpacks");
+  revalidatePath("/products");
+  revalidatePath(`/techpacks/${id}`);
+  return { success: `Tech pack status updated to ${status}.` };
 }
 
 export async function mapSku(_prev: TechpackState, form: FormData): Promise<TechpackState> {

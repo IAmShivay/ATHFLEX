@@ -6,24 +6,19 @@ import { query } from "@/lib/db";
 import { getPeople, getStyleOptions, type ErpSku, type Techpack, type TechpackFile } from "@/lib/techpacks";
 import { formatBytes } from "@/lib/techpack-constants";
 import { TechpackForm } from "@/components/TechpackForm";
+import { StyleDetailsPanel } from "@/components/StyleDetailsPanel";
+import { EditDetailsButton } from "@/components/EditDetailsButton";
 import { AddSkuForm, SkuMappingForm } from "@/components/SkuForms";
 import { getMaterialAssignments, getMaterialTags } from "@/lib/materials";
 import { MaterialTagsPanel } from "@/components/MaterialTagsPanel";
 import { getActiveJobberOptions, getTechpackJobbers } from "@/lib/production";
 import { PpApprovalPanel } from "@/components/PpApprovalPanel";
 import { JobberRatesPanel } from "@/components/JobberRatesPanel";
+import { TechpackStatusPanel } from "@/components/TechpackStatusPanel";
+import { TechpackStatusBadge } from "@/components/TechpackStatusBadge";
 import WorkflowTracker from "@/components/WorkflowTracker";
 import { getStyleProgress } from "@/lib/workflow-data";
 import { styleWorkflowStates } from "@/lib/workflow";
-
-function formatDate(value: string | null): string {
-  if (!value) return "—";
-  return new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-}
 
 export default async function TechpackPage({ params }: PageProps<"/techpacks/[id]">) {
   const user = await requirePermission("techpacks");
@@ -41,7 +36,7 @@ export default async function TechpackPage({ params }: PageProps<"/techpacks/[id
               to_char(t.created_month,'YYYY-MM') AS created_month,
               t.created_at::text AS created_at,
               t.updated_at::text AS updated_at,
-              t.pp_status, t.pp_notes, t.pp_decided_at, t.pp_decided_by, t.pp_rework_count,
+              t.pp_status, t.pp_notes, t.pp_decided_at, t.pp_decided_by, t.pp_rework_count, t.status,
               ref.name AS reference_name, ref.code AS reference_code
        FROM techpacks t
        LEFT JOIN techpacks ref ON ref.id = t.reference_techpack_id
@@ -92,26 +87,6 @@ export default async function TechpackPage({ params }: PageProps<"/techpacks/[id
     timeZone: "Asia/Kolkata",
   });
 
-  const detailFields: [string, string | null | undefined][] = [
-    ["Gender", pack.gender],
-    ["Category", pack.category],
-    ["Collection / Drop", pack.collection_type],
-    ["Season", pack.season],
-    ["Fit", pack.fit],
-    ["Sleeve", pack.sleeve],
-    ["Neck type", pack.neck_type],
-    ["Order type", pack.order_type],
-    ["Target launch date", pack.target_launch_date ? formatDate(pack.target_launch_date) : null],
-    ["Designer", personName(pack.designer_id)],
-    ["Merchandiser", personName(pack.merchandiser_id)],
-    ["Approver", personName(pack.director_id)],
-    ["Feature tags", pack.feature_tags.length ? pack.feature_tags.join(", ") : null],
-    ["Channels", pack.channels.length ? pack.channels.join(", ") : null],
-    ["Description (design intent)", pack.description],
-    ["Selling points", pack.selling_points],
-    ["Remarks", pack.remarks],
-  ];
-
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -119,17 +94,25 @@ export default async function TechpackPage({ params }: PageProps<"/techpacks/[id
           <Link href="/techpacks" className="text-sm font-medium text-neutral-700 hover:underline">
             ← Tech packs
           </Link>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight">{pack.name}</h1>
+          <h1 className="mt-2 flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-tight">
+            {pack.name}
+            <TechpackStatusBadge status={pack.status} />
+          </h1>
           <p className="mt-1 text-sm text-[#737373]">
             {pack.code} · {pack.season} · Created {createdStamp} · {skus.rows.length} ERP SKUs
           </p>
         </div>
         {canEdit && (
-          <a href="#materials" className="border border-neutral-950 bg-neutral-950 px-4 py-2.5 text-sm font-medium text-white hover:bg-neutral-800">
-            {assignments.length ? "Manage fabric & trims" : "Next: assign fabric & trims"} ↓
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            <EditDetailsButton />
+            <a href="#materials" className="border border-neutral-950 bg-neutral-950 px-4 py-2.5 text-sm font-medium text-white hover:bg-neutral-800">
+              {assignments.length ? "Manage fabric & trims" : "Next: assign fabric & trims"} ↓
+            </a>
+          </div>
         )}
       </div>
+
+      <TechpackStatusPanel techpackId={id} status={pack.status} canEdit={canEdit} />
 
       {progress && (
         <WorkflowTracker
@@ -232,52 +215,20 @@ export default async function TechpackPage({ params }: PageProps<"/techpacks/[id
           ))}
           {!files.rows.length && <p className="text-sm text-neutral-500">No files attached.</p>}
         </div>
+        {canEdit && (
+          <details className="group mt-5 border-t border-neutral-200 pt-4">
+            <summary className="cursor-pointer text-sm font-medium">Add product images &amp; files</summary>
+            <div className="mt-4">
+              <TechpackForm existing={pack} people={people} styles={styles} variant="files" />
+            </div>
+          </details>
+        )}
       </section>
 
       <MaterialTagsPanel tags={tags} assignments={assignments} skus={skus.rows} packId={id} canEdit={canEdit} />
       <JobberRatesPanel techpackId={id} assignments={techpackJobbers} jobbers={jobberOptions} canEdit={canManageJobbers} />
 
-      <section className="rounded-none border border-[#d4d4d4] bg-white p-5 shadow-none sm:p-6">
-        <h2 className="font-semibold">Style details</h2>
-        <dl className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          <div>
-            <dt className="text-xs text-[#737373]">Style number</dt>
-            <dd className="mt-1 text-sm font-medium">{pack.code}</dd>
-          </div>
-          {pack.reference_techpack_id && pack.reference_name ? (
-            <div>
-              <dt className="text-xs text-[#737373]">Reference style</dt>
-              <dd className="mt-1 text-sm font-medium">
-                <Link href={`/techpacks/${pack.reference_techpack_id}`} className="text-neutral-800 underline underline-offset-4">
-                  {pack.reference_name} ({pack.reference_code})
-                </Link>
-              </dd>
-            </div>
-          ) : (
-            <div>
-              <dt className="text-xs text-[#737373]">Reference style</dt>
-              <dd className="mt-1 text-sm font-medium">—</dd>
-            </div>
-          )}
-          {detailFields.map(([name, value]) => (
-            <div key={name}>
-              <dt className="text-xs text-[#737373]">{name}</dt>
-              <dd className="mt-1 whitespace-pre-wrap text-sm font-medium">{value || "—"}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
-      {canEdit && (
-        <details className="group">
-          <summary className="cursor-pointer rounded-none border border-[#d4d4d4] bg-white px-5 py-4 font-semibold shadow-none">
-            Edit details and add files
-          </summary>
-          <div className="mt-4">
-            <TechpackForm key={`${pack.id}-${pack.updated_at}-${files.rows.length}`} existing={pack} people={people} styles={styles} />
-          </div>
-        </details>
-      )}
+      <StyleDetailsPanel pack={pack} people={people} styles={styles} canEdit={canEdit} />
     </div>
   );
 }

@@ -9,6 +9,7 @@ import {
   CATEGORY_OPTIONS,
   CHANNEL_OPTIONS,
   COLLECTION_DROP_OPTIONS,
+  CUSTOM_OPTION_VALUE,
   FIT_OPTIONS,
   GENDER_OPTIONS,
   MAX_TECHPACK_FILE_BYTES,
@@ -35,7 +36,9 @@ const input =
 const label = "block text-sm font-medium text-[#303030]";
 
 function withExistingOption(options: readonly string[], current: string): string[] {
-  return current && !options.includes(current) ? [...options, current] : [...options];
+  return current && current !== CUSTOM_OPTION_VALUE && !options.includes(current)
+    ? [...options, current]
+    : [...options];
 }
 
 function uploadFileWithProgress(
@@ -75,11 +78,17 @@ export function TechpackForm({
   people,
   styles,
   existing,
+  variant = "full",
+  onCancel,
 }: {
   people: PersonOption[];
   styles: StyleOption[];
   existing?: Techpack;
+  variant?: "full" | "details" | "files";
+  onCancel?: () => void;
 }) {
+  const detailsOnly = variant === "details";
+  const filesOnly = variant === "files";
   const [state, action, actionPending] = useActionState<TechpackState, FormData>(saveTechpack, {});
   const [transitionPending, startFormTransition] = useTransition();
   const [uploading, setUploading] = useState(false);
@@ -114,6 +123,13 @@ export function TechpackForm({
     sleeve: existing?.sleeve ?? "",
     neck_type: existing?.neck_type ?? "",
     order_type: existing?.order_type ?? "New",
+    category_custom: "",
+    collection_type_custom: "",
+    season_custom: "",
+    fit_custom: "",
+    sleeve_custom: "",
+    neck_type_custom: "",
+    order_type_custom: "",
     reference_techpack_id: existing?.reference_techpack_id ? String(existing.reference_techpack_id) : "",
     target_launch_date: existing?.target_launch_date ?? "",
     designer_id: String(existing?.designer_id ?? ""),
@@ -229,6 +245,10 @@ export function TechpackForm({
     if (!event.currentTarget.checkValidity()) return;
 
     setLocalError("");
+    if (filesOnly && selectedFiles.length === 0) {
+      setLocalError("Choose at least one file to upload.");
+      return;
+    }
     if (!existing && selectedFiles.length === 0) {
       setLocalError("Add at least one file in step 3 before creating this tech pack.");
       return;
@@ -295,21 +315,30 @@ export function TechpackForm({
     key: string,
     title: string,
     options: readonly string[],
-    opts?: { required?: boolean; placeholder?: string; helper?: string }
+    opts?: { required?: boolean; placeholder?: string; helper?: string; allowCustom?: boolean }
   ) => {
     const list = withExistingOption(options, fields[key]);
+    const custom = Boolean(opts?.allowCustom) && fields[key] === CUSTOM_OPTION_VALUE;
+    const selectId = `techpack-${key}`;
+    const customId = `${selectId}-custom`;
+    const customName = `${key}_custom`;
     return (
-      <label className={label}>
-        {title}
-        {opts?.required && <span className="text-neutral-600"> *</span>}
+      <div>
+        <label htmlFor={selectId} className={label}>
+          {title}
+          {opts?.required && <span className="text-neutral-600"> *</span>}
+        </label>
         <select
-          id={`techpack-${key}`}
+          id={selectId}
           name={key}
           required={opts?.required}
           value={fields[key]}
-          onChange={(e) => update(key, e.target.value)}
+          onChange={(e) => {
+            update(key, e.target.value);
+            dismiss(key);
+          }}
           className={input}
-          {...describe(key, `techpack-${key}`)}
+          {...describe(key, custom ? customId : selectId)}
         >
           <option value="">{opts?.placeholder ?? `Select ${title.toLowerCase()}`}</option>
           {list.map((option) => (
@@ -317,10 +346,35 @@ export function TechpackForm({
               {option}
             </option>
           ))}
+          {opts?.allowCustom && <option value={CUSTOM_OPTION_VALUE}>Other (type your own)</option>}
         </select>
+        {custom && (
+          <div className="mt-2">
+            <label htmlFor={customId} className="block text-xs font-medium text-[#303030]">
+              Custom {title.toLowerCase()}
+              {opts?.required && <span className="text-neutral-600"> *</span>}
+            </label>
+            <input
+              id={customId}
+              name={customName}
+              value={fields[customName] ?? ""}
+              onChange={(e) => {
+                update(customName, e.target.value);
+                dismiss(key);
+              }}
+              required={opts?.required}
+              maxLength={80}
+              placeholder={`Enter custom ${title.toLowerCase()}`}
+              className={input}
+              {...describe(key, customId)}
+              {...describe(customName, customId)}
+            />
+          </div>
+        )}
         {opts?.helper && <span className="mt-1 block text-xs font-normal text-[#737373]">{opts.helper}</span>}
-        <FieldError errors={errors} name={key} inputId={`techpack-${key}`} />
-      </label>
+        <FieldError errors={errors} name={key} inputId={custom ? customId : selectId} />
+        {custom && !errors[key] && <FieldError errors={errors} name={customName} inputId={customId} />}
+      </div>
     );
   };
 
@@ -428,21 +482,52 @@ export function TechpackForm({
       }}
       className="space-y-5"
     >
-      <nav aria-label="Tech pack form sections" className="sticky top-16 z-20 flex border border-neutral-300 bg-white">
-        <a href="#pack-details" className="flex-1 border-r border-neutral-300 px-3 py-3 text-sm font-medium hover:bg-neutral-100">
-          01 <span className="ml-1">Style details</span>
-        </a>
-        {!existing && (
-          <a href="#pack-skus" className="flex-1 border-r border-neutral-300 px-3 py-3 text-sm font-medium hover:bg-neutral-100">
-            02 <span className="ml-1">SKUs</span>
+      {variant === "full" && (
+        <nav aria-label="Tech pack form sections" className="sticky top-16 z-20 flex border border-neutral-300 bg-white">
+          <a href="#pack-details" className="flex-1 border-r border-neutral-300 px-3 py-3 text-sm font-medium hover:bg-neutral-100">
+            01 <span className="ml-1">Style details</span>
           </a>
-        )}
-        <a href="#pack-files" className="flex-1 px-3 py-3 text-sm font-medium hover:bg-neutral-100">
-          {existing ? "02" : "03"} <span className="ml-1">Files</span>
-        </a>
-      </nav>
+          {!existing && (
+            <a href="#pack-skus" className="flex-1 border-r border-neutral-300 px-3 py-3 text-sm font-medium hover:bg-neutral-100">
+              02 <span className="ml-1">SKUs</span>
+            </a>
+          )}
+          <a href="#pack-files" className="flex-1 px-3 py-3 text-sm font-medium hover:bg-neutral-100">
+            {existing ? "02" : "03"} <span className="ml-1">Files</span>
+          </a>
+        </nav>
+      )}
 
       {existing && <input type="hidden" name="id" value={existing.id} />}
+      {filesOnly && existing && (
+        <>
+          <input type="hidden" name="files_only" value="1" />
+          <input type="hidden" name="name" value={existing.name} />
+          <input type="hidden" name="code" value={existing.code} />
+          <input type="hidden" name="gender" value={existing.gender ?? ""} />
+          <input type="hidden" name="category" value={existing.category ?? ""} />
+          <input type="hidden" name="collection_type" value={existing.collection_type ?? ""} />
+          <input type="hidden" name="season" value={existing.season} />
+          <input type="hidden" name="fit" value={existing.fit ?? ""} />
+          <input type="hidden" name="sleeve" value={existing.sleeve ?? ""} />
+          <input type="hidden" name="neck_type" value={existing.neck_type ?? ""} />
+          <input type="hidden" name="order_type" value={existing.order_type} />
+          <input type="hidden" name="reference_techpack_id" value={existing.reference_techpack_id ?? ""} />
+          <input type="hidden" name="target_launch_date" value={existing.target_launch_date ?? ""} />
+          <input type="hidden" name="designer_id" value={existing.designer_id} />
+          <input type="hidden" name="merchandiser_id" value={existing.merchandiser_id ?? ""} />
+          <input type="hidden" name="director_id" value={existing.director_id} />
+          {existing.feature_tags.map((tag) => (
+            <input key={`feature-${tag}`} type="hidden" name="feature_tags" value={tag} />
+          ))}
+          {existing.channels.map((channel) => (
+            <input key={`channel-${channel}`} type="hidden" name="channels" value={channel} />
+          ))}
+          <input type="hidden" name="description" value={existing.description ?? ""} />
+          <input type="hidden" name="selling_points" value={existing.selling_points ?? ""} />
+          <input type="hidden" name="remarks" value={existing.remarks ?? ""} />
+        </>
+      )}
       {state.error && (
         <div ref={errorRef} tabIndex={-1} role="alert" className="border border-danger border-l-4 bg-white px-4 py-3 text-sm">
           <p className="font-semibold text-danger">Could not save</p>
@@ -450,20 +535,26 @@ export function TechpackForm({
         </div>
       )}
 
-      <section id="pack-details" className="rounded-none border border-[#d4d4d4] bg-white p-5 shadow-none sm:p-6">
-        <div className="mb-5 flex items-start gap-3">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-none bg-neutral-700 text-sm font-semibold text-white">
-            1
-          </span>
-          <div>
-            <h2 className="font-semibold">Style details</h2>
-            <p className="mt-1 text-sm text-[#737373]">
-              The source of your product information. Fields marked <span className="text-neutral-600">*</span> are required.
-            </p>
-          </div>
-        </div>
+      {!filesOnly && (
+        <section
+          id={detailsOnly ? undefined : "pack-details"}
+          className={detailsOnly ? "" : "rounded-none border border-[#d4d4d4] bg-white p-5 shadow-none sm:p-6"}
+        >
+          {!detailsOnly && (
+            <div className="mb-5 flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-none bg-neutral-700 text-sm font-semibold text-white">
+                1
+              </span>
+              <div>
+                <h2 className="font-semibold">Style details</h2>
+                <p className="mt-1 text-sm text-[#737373]">
+                  The source of your product information. Fields marked <span className="text-neutral-600">*</span> are required.
+                </p>
+              </div>
+            </div>
+          )}
 
-        {!existing && (
+          {!detailsOnly && !existing && (
           <details className="mb-6 border border-neutral-300 bg-neutral-50 p-4">
             <summary className="text-sm font-medium">
               Start with a Shopify product <span className="font-normal text-[#737373]">(optional · prefills colours, sizes &amp; notes)</span>
@@ -501,23 +592,45 @@ export function TechpackForm({
               update("code", value);
             },
           })}
-          {selectField("gender", "Gender", GENDER_OPTIONS, { required: true, placeholder: "Select gender" })}
+          {existing
+            ? textField("gender", "Gender", { readonly: true, helper: "Fixed after the tech pack is created." })
+            : selectField("gender", "Gender", GENDER_OPTIONS, { required: true, placeholder: "Select gender" })}
 
           {/* Row 2 */}
-          {selectField("category", "Category", CATEGORY_OPTIONS, { required: true, placeholder: "Select category" })}
+          {selectField("category", "Category", CATEGORY_OPTIONS, {
+            required: true,
+            placeholder: "Select category",
+            allowCustom: true,
+          })}
           {selectField("collection_type", "Collection / Drop", COLLECTION_DROP_OPTIONS, {
             required: true,
             placeholder: "Select collection / drop",
+            allowCustom: true,
           })}
-          {selectField("season", "Season", SEASON_OPTIONS, { required: true, placeholder: "Select season" })}
+          {selectField("season", "Season", SEASON_OPTIONS, {
+            required: true,
+            placeholder: "Select season",
+            allowCustom: true,
+          })}
 
           {/* Row 3 */}
-          {selectField("fit", "Fit", FIT_OPTIONS, { required: true, placeholder: "Select fit" })}
-          {selectField("sleeve", "Sleeve", SLEEVE_OPTIONS, { required: true, placeholder: "Select sleeve" })}
-          {selectField("neck_type", "Neck type", NECK_TYPE_OPTIONS, { placeholder: "Select neck type" })}
+          {selectField("fit", "Fit", FIT_OPTIONS, { required: true, placeholder: "Select fit", allowCustom: true })}
+          {selectField("sleeve", "Sleeve", SLEEVE_OPTIONS, {
+            required: true,
+            placeholder: "Select sleeve",
+            allowCustom: true,
+          })}
+          {selectField("neck_type", "Neck type", NECK_TYPE_OPTIONS, {
+            placeholder: "Select neck type",
+            allowCustom: true,
+          })}
 
           {/* Row 4 */}
-          {selectField("order_type", "Order type", ORDER_TYPE_OPTIONS, { required: true, placeholder: "Select order type" })}
+          {selectField("order_type", "Order type", ORDER_TYPE_OPTIONS, {
+            required: true,
+            placeholder: "Select order type",
+            allowCustom: true,
+          })}
           <ReferenceStyleSelect
             styles={styles}
             value={fields.reference_techpack_id}
@@ -570,16 +683,17 @@ export function TechpackForm({
             multiline: true,
             placeholder: "e.g. ACE compression t-shirt, half sleeve, for training.",
           })}
-          {textField("selling_points", "Selling points", {
+          {textField("selling_points", "Fabric details", {
             max: 3000,
             multiline: true,
-            placeholder: "e.g. Second-skin fit, quick-dry, reflective back logo",
+            placeholder: "e.g. 92% polyester 8% spandex, 180 GSM, 4-way stretch, moisture-wicking",
           })}
           {textField("remarks", "Remarks", { max: 3000, multiline: true })}
         </div>
-      </section>
+        </section>
+      )}
 
-      {!existing && (
+      {variant === "full" && !existing && (
         <section id="pack-skus" className="rounded-none border border-[#d4d4d4] bg-white p-5 shadow-none sm:p-6">
           <div className="mb-5 flex items-start gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-none bg-neutral-700 text-sm font-semibold text-white">
@@ -638,22 +752,28 @@ export function TechpackForm({
         </section>
       )}
 
-      <section id="pack-files" className="rounded-none border border-[#d4d4d4] bg-white p-5 shadow-none sm:p-6">
-        <div className="mb-4 flex items-start gap-3">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-none bg-neutral-700 text-sm font-semibold text-white">
-            {existing ? "2" : "3"}
-          </span>
-          <div>
-            <h2 className="font-semibold">
-              Product images &amp; files {!existing && <span className="text-neutral-600">*</span>}
-            </h2>
-            <p className="mt-1 text-sm text-[#737373]">
-              {existing ? "Add product photos or tech pack files." : "Upload at least one product photo or tech pack file."}{" "}
-              PDF, JPG, PNG, WebP or XLSX · up to 100 MB each, 250 MB total.
-            </p>
-          </div>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-3">
+      {!detailsOnly && (
+        <section
+          id={filesOnly ? undefined : "pack-files"}
+          className={filesOnly ? "space-y-4" : "rounded-none border border-[#d4d4d4] bg-white p-5 shadow-none sm:p-6"}
+        >
+          {!filesOnly && (
+            <div className="mb-4 flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-none bg-neutral-700 text-sm font-semibold text-white">
+                {existing ? "2" : "3"}
+              </span>
+              <div>
+                <h2 className="font-semibold">
+                  Product images &amp; files {!existing && <span className="text-neutral-600">*</span>}
+                </h2>
+                <p className="mt-1 text-sm text-[#737373]">
+                  {existing ? "Add product photos or tech pack files." : "Upload at least one product photo or tech pack file."}{" "}
+                  PDF, JPG, PNG, WebP or XLSX · up to 100 MB each, 250 MB total.
+                </p>
+              </div>
+            </div>
+          )}
+          <div className="grid gap-3 sm:grid-cols-3">
           {TECHPACK_UPLOAD_CATEGORIES.map(({ key, title }) => (
             <TechpackUploadField
               key={key}
@@ -666,27 +786,57 @@ export function TechpackForm({
             />
           ))}
         </div>
-        <FieldError errors={errors} name="files" inputId="techpack-files" className="mt-3 text-sm" />
-      </section>
+          <FieldError errors={errors} name="files" inputId="techpack-files" className="mt-3 text-sm" />
+        </section>
+      )}
 
-      <footer className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-3 border border-neutral-300 bg-white p-4">
+      <footer
+        className={
+          variant === "full"
+            ? "sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-3 border border-neutral-300 bg-white p-4"
+            : "flex flex-wrap items-center justify-between gap-3 border-t border-[#e5e5e5] pt-4"
+        }
+      >
         <p aria-live="polite" className="text-xs text-neutral-600">
-          {preview.error ? "Review colors and sizes in step 2" : existing ? "Edit tech pack" : `${preview.rows.length} SKUs ready`} ·{" "}
-          {selectedFiles.length} file{selectedFiles.length === 1 ? "" : "s"} selected
+          {detailsOnly
+            ? "Style number and gender are fixed. All other details can be edited."
+            : filesOnly
+              ? `${selectedFiles.length} file${selectedFiles.length === 1 ? "" : "s"} selected`
+              : `${preview.error ? "Review colors and sizes in step 2" : existing ? "Edit tech pack" : `${preview.rows.length} SKUs ready`} · ${selectedFiles.length} file${selectedFiles.length === 1 ? "" : "s"} selected`}
         </p>
         <div className="flex items-center gap-3">
-          <Link
-            href={existing ? `/techpacks/${existing.id}` : "/techpacks"}
-            className="border border-neutral-300 px-4 py-2.5 text-sm font-medium hover:bg-neutral-100"
-          >
-            {existing ? "Back to overview" : "Cancel"}
-          </Link>
+          {detailsOnly ? (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="border border-neutral-300 px-4 py-2.5 text-sm font-medium hover:bg-neutral-100"
+            >
+              Cancel
+            </button>
+          ) : (
+            <Link
+              href={existing ? `/techpacks/${existing.id}` : "/techpacks"}
+              className="border border-neutral-300 px-4 py-2.5 text-sm font-medium hover:bg-neutral-100"
+            >
+              {existing ? "Back to overview" : "Cancel"}
+            </Link>
+          )}
           <button
             type="submit"
-            disabled={pending || (!existing && !!preview.error)}
+            disabled={pending || (!existing && !!preview.error) || (filesOnly && selectedFiles.length === 0)}
             className="bg-neutral-950 px-5 py-2.5 text-sm font-semibold text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {uploading ? "Uploading files…" : pending ? "Saving…" : existing ? "Save changes" : "Create tech pack & SKUs"}
+            {uploading
+              ? "Uploading files…"
+              : pending
+                ? "Saving…"
+                : detailsOnly
+                  ? "Save details"
+                  : filesOnly
+                    ? "Upload files"
+                    : existing
+                      ? "Save changes"
+                      : "Create tech pack & SKUs"}
           </button>
         </div>
       </footer>
